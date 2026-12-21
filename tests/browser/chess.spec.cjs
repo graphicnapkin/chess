@@ -254,3 +254,58 @@ test('result review goes to the actual custom starting position and reset exits 
  await expect(review).toContainText('Available after the first move')
  await expect(page.getByRole('status')).toHaveText('White to move')
 })
+
+test('OAuth callback returns to a root invitation and preserves it on reload',async({page})=>{
+ const roomId='11111111-1111-4111-8111-111111111111'
+ const base=await page.request.get('/')
+ const site=new URL(base.url()).origin
+ const rootInvite=site+'/?game='+roomId
+ const game={id:roomId,white_id:'tester',black_id:null,moves:[],fen:'',version:0,status:'waiting',result:null,expires_at:'2099-01-01T00:00:00Z'}
+ const user={id:'tester',aud:'authenticated',email:'test@example.invalid',app_metadata:{provider:'github'},user_metadata:{full_name:'Test Player'},created_at:'2026-01-01T00:00:00Z'}
+ const token=btoa(JSON.stringify({alg:'HS256',typ:'JWT'}))+'.'+btoa(JSON.stringify({sub:user.id,exp:4070908800}))+'.test'
+ let redirectTarget, callbackBody, joinCount=0
+ await page.route('https://*.supabase.co/**',async route=>{
+  const url=new URL(route.request().url())
+  if(url.pathname==='/auth/v1/authorize') {
+   redirectTarget=url.searchParams.get('redirect_to')
+   await route.fulfill({status:302,headers:{location:redirectTarget+'&code=mock-code','cross-origin-resource-policy':'cross-origin'}})
+  } else if(url.pathname==='/auth/v1/token') {
+   callbackBody=route.request().postDataJSON()
+   await route.fulfill({json:{access_token:token,refresh_token:'test-only',expires_at:4070908800,expires_in:3600,token_type:'bearer',user}})
+  } else if(url.pathname.startsWith('/functions/')) {
+   joinCount++
+   expect(route.request().postDataJSON()).toEqual({action:'join',id:roomId})
+   await route.fulfill({json:{game}})
+  } else if(url.pathname.startsWith('/rest/')) {
+   await route.fulfill({json:game})
+  } else await route.fulfill({json:user})
+ })
+ await page.routeWebSocket('wss://*.supabase.co/**',socket=>socket.close())
+ await page.goto(rootInvite)
+ await page.getByRole('button',{name:'Continue with GitHub'}).click()
+ const join=page.getByRole('button',{name:'Join / resume invited game'})
+ await expect(join).toBeVisible()
+ expect(redirectTarget).toBe(rootInvite)
+ expect(callbackBody.auth_code).toBe('mock-code')
+ expect(callbackBody.code_verifier).toBeTruthy()
+ await expect(page).toHaveURL(rootInvite)
+ await join.click()
+ await expect(page.getByRole('status')).toHaveText('Waiting for your friend')
+ await page.reload()
+ await expect(join).toBeVisible()
+ expect(joinCount).toBe(1)
+ await expect(page).toHaveURL(rootInvite)
+})
+
+test('unsupported paths remain non-games, including when index HTML is served as fallback',async({page})=>{
+ await page.route('**/not-a-game?game=invalid',async route=>{
+  const response=await route.fetch({url:new URL('/',route.request().url()).href})
+  await route.fulfill({response})
+ })
+ await page.goto('/not-a-game?game=invalid')
+ await page.locator('script[src="/main.bundle.js"]').waitFor({state:'attached'})
+ await page.waitForLoadState('load')
+ await expect(page.locator('#root')).toBeEmpty()
+ const response=await page.request.get('/actual-missing-path')
+ expect(response.status()).toBe(404)
+})
