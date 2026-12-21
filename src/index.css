@@ -112,3 +112,13 @@ footer a { padding: 8px 0; }
 .result-actions { display: flex; flex-direction: column; gap: 10px; }
 .result-actions button { min-height: 46px; }
 @media(max-width: 480px) { .game-result { padding: 26px 22px; } .game-result h2 { font-size: 32px; } }
+
+.move-review { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f7f7f5; }
+.review-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.review-top strong, .review-top span { display: block; }
+.review-top strong { font-size: 13px; }
+.review-top span { font: 12px/1.5 var(--mono); color: #63646b; }
+.review-top button { font-size: 12px; }
+.review-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.review-controls button { font-size: 20px; line-height: 1; padding: 8px; }
+.move-review:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }

@@ -6,6 +6,7 @@ import { useStockfishWorker } from './hooks/useStockfishWorker'
 import { useAuth } from './hooks/useAuth'
 import { useOnlineGame } from './hooks/useOnlineGame'
 import { getGameOutcome } from './gameOutcome'
+import MoveReview from './components/MoveReview'
 import GameResultDialog from './components/GameResultDialog'
 import CapturedPieces from './components/CapturedPieces'
 import PieceStylePicker, { createBoardPieces, readPieceStyle } from './components/PieceStylePicker'
@@ -29,6 +30,7 @@ export default function App() {
     const [copied, setCopied] = useState(false)
     const [moveText, setMoveText] = useState('')
     const [selected, setSelected] = useState<Square | null>(null)
+    const [reviewPly, setReviewPly] = useState<number | null>(null)
     const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
     const online = useOnlineGame(mode === 'multiplayer' ? gameId : null, auth.user?.id)
     const engine = useStockfishWorker(local.fen, difficulty, color, mode === 'ai', local.makeMove)
@@ -42,11 +44,18 @@ export default function App() {
     const participant = mode === 'ai' || (!!auth.user && (online.game?.white_id === auth.user.id || online.game?.black_id === auth.user.id))
     const result = participant ? getGameOutcome(game, playerColor) : null
     const expired = online.game ? Date.parse(online.game.expires_at) < Date.now() : false
-    const canMove = !promotion && !game.isGameOver() && game.turn() === playerColor && (mode === 'ai' || (!!auth.user && online.game?.status === 'active' && !online.pending && !expired))
-    const history = game.history({ verbose: true })
-    const captured = history.filter(move => move.captured).map(move => (move.color === 'w' ? 'b' : 'w') + move.captured)
-    const last = history[history.length - 1]
-    const legal = selected ? game.moves({ square: selected, verbose: true }) : []
+    const canMove = reviewPly === null && !promotion && !game.isGameOver() && game.turn() === playerColor && (mode === 'ai' || (!!auth.user && online.game?.status === 'active' && !online.pending && !expired))
+    const history = useMemo(() => game.history({ verbose: true }), [game, local.fen])
+    const currentPly = reviewPly === null ? history.length : Math.min(reviewPly, history.length)
+    const visibleHistory = reviewPly === null ? history : history.slice(0, currentPly)
+    const captured = visibleHistory.filter(move => move.captured).map(move => (move.color === 'w' ? 'b' : 'w') + move.captured)
+    const last = visibleHistory[visibleHistory.length - 1]
+    const boardFen = reviewPly === null ? game.fen() : last?.after ?? history[0]?.before ?? game.fen()
+    const legal = canMove && selected ? game.moves({ square: selected, verbose: true }) : []
+    const changeReviewPly = (ply: number | null) => {
+        setSelected(null)
+        setReviewPly(ply === history.length ? null : ply)
+    }
     const squareStyles: Record<string, React.CSSProperties> = {}
     if (last) { squareStyles[last.from] = { backgroundColor: theme.highlight }; squareStyles[last.to] = { backgroundColor: theme.highlight } }
     for (const move of legal) squareStyles[move.to] = { backgroundImage: 'radial-gradient(circle, #24293355 18%, transparent 20%)' }
@@ -67,13 +76,13 @@ export default function App() {
         setBusy(true); setError('')
         try {
             const result = await gameAction(action, action === 'join' ? { id: invite } : {})
-            setGameId(result.id); setMode('multiplayer'); setSelected(null); setPromotion(null)
+            setGameId(result.id); setMode('multiplayer'); setReviewPly(null); setSelected(null); setPromotion(null)
             window.history.replaceState(null, '', `/?game=${result.id}`)
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not open this game.') }
         finally { setBusy(false) }
     }
     const startLocal = () => {
-        local.reset(); setMode('ai'); setGameId(null); setSelected(null); setPromotion(null); setError('')
+        local.reset(); setMode('ai'); setGameId(null); setReviewPly(null); setSelected(null); setPromotion(null); setError('')
         window.history.replaceState(null, '', '/')
     }
     const share = async () => {
@@ -84,11 +93,11 @@ export default function App() {
         <header className="site-header"><h1 className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>GN<span> / </span>CHESS</h1><a href="https://graphicnapkin.com">Graphicnapkin <span aria-hidden="true">↗</span></a></header>
         <section className="game-layout">
             <div className="board-panel">
-                <div className="board-toolbar"><p role="status" className="game-status">{expired ? 'This game has expired' : status}</p><span className="mode-label">{mode === 'ai' ? 'Computer' : 'Online'}</span></div>
+                <div className="board-toolbar"><p role="status" className="game-status">{reviewPly !== null ? 'Board review · Read only' : expired ? 'This game has expired' : status}</p><span className="mode-label">{mode === 'ai' ? 'Computer' : 'Online'}</span></div>
                 <div className="player-bar"><span className="player-identity"><span aria-hidden="true" className={`player-avatar ${playerColor === 'w' ? 'piece-black' : 'piece-white'}`}>♟︎</span>{mode === 'ai' ? 'Stockfish' : 'Your friend'}</span><span>{playerColor === 'w' ? 'Black' : 'White'}</span></div>
                 <CapturedPieces pieceStyle={pieceStyle} pieces={captured} color={playerColor} />
                 <div className="board" aria-label="Chess board">
-                    <Chessboard key={pieceStyle} pieces={boardPieces} position={game.fen()} orientation={playerColor === 'w' ? 'white' : 'black'} draggable={canMove}
+                    <Chessboard key={pieceStyle} pieces={boardPieces} position={boardFen} orientation={playerColor === 'w' ? 'white' : 'black'} draggable={canMove}
                         onDrop={({ sourceSquare, targetSquare }) => attempt(sourceSquare, targetSquare)}
                         onSquareClick={square => {
                             if (!canMove) return
@@ -101,6 +110,8 @@ export default function App() {
                 </div>
                 <div className="player-bar"><span className="player-identity"><span aria-hidden="true" className={`player-avatar ${playerColor === 'w' ? 'piece-white' : 'piece-black'}`}>♟︎</span>You · {playerColor === 'w' ? 'White' : 'Black'}</span><span>{mode === 'ai' ? 'Computer game' : online.connection}</span></div>
                 <CapturedPieces pieceStyle={pieceStyle} pieces={captured} color={playerColor === 'w' ? 'b' : 'w'} />
+                <MoveReview historyLength={history.length} currentPly={currentPly} move={last} reviewing={reviewPly !== null}
+                    disabled={!!promotion} onChange={changeReviewPly} />
                 {result && <GameResultDialog key={`${mode}:${gameId}:${game.fen()}`} result={result} playerColor={playerColor}
                     opponent={mode === 'ai' ? 'Stockfish' : 'Your opponent'} online={mode === 'multiplayer'} onNewGame={startLocal} />}
                 <BoardThemePicker value={boardTheme} onChange={value => {
@@ -116,9 +127,9 @@ export default function App() {
             <aside className="sidebar">
                 <section className="card" aria-label="Game controls">
                     <h2>{mode === 'ai' ? 'Play the computer' : 'Play a friend'}</h2>
-                    {mode === 'ai' && <><div className="settings-grid"><div><label htmlFor="color">Your pieces</label><select id="color" value={color} onChange={e => { setColor(e.target.value as 'w' | 'b'); try { sessionStorage.setItem('gnap-color',e.target.value) } catch {} local.reset(); setSelected(null); setPromotion(null) }}><option value="w">White</option><option value="b">Black</option></select></div>
+                    {mode === 'ai' && <><div className="settings-grid"><div><label htmlFor="color">Your pieces</label><select id="color" value={color} onChange={e => { setColor(e.target.value as 'w' | 'b'); try { sessionStorage.setItem('gnap-color',e.target.value) } catch {} local.reset(); setReviewPly(null); setSelected(null); setPromotion(null) }}><option value="w">White</option><option value="b">Black</option></select></div>
                     <div><label htmlFor="difficulty">Difficulty</label><select id="difficulty" value={difficulty} onChange={e => setDifficulty(Number(e.target.value))}>{[0,2,5,8,12,16,20].map(level => <option key={level} value={level}>Level {level}</option>)}</select></div></div>
-                    <div className="button-row"><button onClick={() => { local.undo(color); setSelected(null); setPromotion(null) }} disabled={!history.length}>Undo</button><button className="primary" onClick={startLocal}>New game</button></div></>}
+                    <div className="button-row"><button onClick={() => { local.undo(color); setReviewPly(null); setSelected(null); setPromotion(null) }} disabled={!history.length}>Undo</button><button className="primary" onClick={startLocal}>New game</button></div></>}
                     {mode === 'multiplayer' && <><button onClick={share}>{copied ? 'Invitation copied' : 'Copy invitation'}</button><button onClick={startLocal}>Play the computer</button></>}
                 </section>
                 {(error || auth.error || online.error || engine.error) && <p role="alert" className="error">{error || auth.error || online.error || engine.error}</p>}
