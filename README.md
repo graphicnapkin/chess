@@ -31,7 +31,7 @@ Vercel builds with Node 24 and serves `build/`, as specified in `vercel.json`. T
 
 Local AI play requires no environment variables. To enable online play, copy `.env.example` to `.env` and configure only the public Supabase URL and publishable key. Never put a service-role key or OAuth client secret into frontend variables.
 
-See [Supabase and OAuth setup](docs/SETUP.md), [architecture](docs/ARCHITECTURE.md), and [remaining work](docs/ROADMAP.md).
+See [Supabase and OAuth setup](docs/SETUP.md), [architecture diagram and component roles](docs/architecture/README.md), [technical architecture](docs/ARCHITECTURE.md), and [remaining work](docs/ROADMAP.md).
 
 ## Current features
 
