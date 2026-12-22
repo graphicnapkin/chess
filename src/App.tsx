@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import Chessboard from 'chessboardjsx'
 import { Chess, Square } from 'chess.js'
 import { useChessGame } from './hooks/useChessGame'
@@ -6,6 +6,7 @@ import { useStockfishWorker } from './hooks/useStockfishWorker'
 import { useAuth } from './hooks/useAuth'
 import { useOnlineGame } from './hooks/useOnlineGame'
 import { getGameOutcome } from './gameOutcome'
+import PromotionDialog from './components/PromotionDialog'
 import MoveReview from './components/MoveReview'
 import GameResultDialog from './components/GameResultDialog'
 import CapturedPieces from './components/CapturedPieces'
@@ -31,6 +32,7 @@ export default function App() {
     const [moveText, setMoveText] = useState('')
     const [selected, setSelected] = useState<Square | null>(null)
     const [reviewPly, setReviewPly] = useState<number | null>(null)
+    const boardRef = useRef<HTMLDivElement>(null)
     const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
     const online = useOnlineGame(mode === 'multiplayer' ? gameId : null, auth.user?.id)
     const engine = useStockfishWorker(local.fen, difficulty, color, mode === 'ai', local.makeMove)
@@ -96,7 +98,7 @@ export default function App() {
                 <div className="board-toolbar"><p role="status" className="game-status">{reviewPly !== null ? 'Board review · Read only' : expired ? 'This game has expired' : status}</p><span className="mode-label">{mode === 'ai' ? 'Computer' : 'Online'}</span></div>
                 <div className="player-bar"><span className="player-identity"><span aria-hidden="true" className={`player-avatar ${playerColor === 'w' ? 'piece-black' : 'piece-white'}`}>♟︎</span>{mode === 'ai' ? 'Stockfish' : 'Your friend'}</span><span>{playerColor === 'w' ? 'Black' : 'White'}</span></div>
                 <CapturedPieces pieceStyle={pieceStyle} pieces={captured} color={playerColor} />
-                <div className="board" aria-label="Chess board">
+                <div className="board" ref={boardRef} tabIndex={-1} role="group" aria-label="Chess board">
                     <Chessboard key={pieceStyle} pieces={boardPieces} position={boardFen} orientation={playerColor === 'w' ? 'white' : 'black'} draggable={canMove}
                         onDrop={({ sourceSquare, targetSquare }) => attempt(sourceSquare, targetSquare)}
                         onSquareClick={square => {
@@ -122,7 +124,8 @@ export default function App() {
                     setPieceStyle(value)
                     try { localStorage.setItem('gnap-piece-style', value) } catch {}
                 }} />
-                {promotion && <div role="dialog" aria-modal="true" aria-label="Promote pawn" className="promotion"><p>Promote your pawn</p>{[['q','Queen'],['r','Rook'],['b','Bishop'],['n','Knight']].map(([piece,label]) => <button autoFocus={piece === 'q'} key={piece} onClick={() => submit(promotion.from, promotion.to, piece)}>{label}</button>)}</div>}
+                {promotion && <PromotionDialog onChoose={piece => submit(promotion.from, promotion.to, piece)}
+                    onCancel={() => { setPromotion(null); setSelected(null); boardRef.current?.focus() }} />}
             </div>
             <aside className="sidebar">
                 <section className="card" aria-label="Game controls">
