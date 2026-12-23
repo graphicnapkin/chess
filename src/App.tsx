@@ -83,10 +83,12 @@ export default function App() {
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not open this game.') }
         finally { setBusy(false) }
     }
-    const startLocal = () => {
-        local.reset(); setMode('ai'); setGameId(null); setReviewPly(null); setSelected(null); setPromotion(null); setError('')
+    const resumeLocal = () => {
+        setMode('ai'); setGameId(null); setReviewPly(null); setSelected(null); setPromotion(null); setError('')
         window.history.replaceState(null, '', '/')
     }
+    // Returning from an online game or signing out must not erase the independent computer game.
+    const startLocal = () => { local.reset(); resumeLocal() }
     const share = async () => {
         try { await navigator.clipboard.writeText(`${window.location.origin}/?game=${gameId}`); setCopied(true) }
         catch { setError('Copy the invitation from your address bar.') }
@@ -115,7 +117,7 @@ export default function App() {
                 <MoveReview historyLength={history.length} currentPly={currentPly} move={last} reviewing={reviewPly !== null}
                     disabled={!!promotion} onChange={changeReviewPly} />
                 {result && <GameResultDialog key={`${mode}:${gameId}:${game.fen()}`} result={result} playerColor={playerColor}
-                    opponent={mode === 'ai' ? 'Stockfish' : 'Your opponent'} online={mode === 'multiplayer'} onNewGame={startLocal} />}
+                    opponent={mode === 'ai' ? 'Stockfish' : 'Your opponent'} online={mode === 'multiplayer'} onNewGame={mode === 'multiplayer' ? resumeLocal : startLocal} />}
                 <BoardThemePicker value={boardTheme} onChange={value => {
                     setBoardTheme(value)
                     try { localStorage.setItem('gnap-board-theme', value) } catch {}
@@ -133,7 +135,7 @@ export default function App() {
                     {mode === 'ai' && <><div className="settings-grid"><div><label htmlFor="color">Your pieces</label><select id="color" value={color} onChange={e => { setColor(e.target.value as 'w' | 'b'); try { sessionStorage.setItem('gnap-color',e.target.value) } catch {} local.reset(); setReviewPly(null); setSelected(null); setPromotion(null) }}><option value="w">White</option><option value="b">Black</option></select></div>
                     <div><label htmlFor="difficulty">Difficulty</label><select id="difficulty" value={difficulty} onChange={e => setDifficulty(Number(e.target.value))}>{[0,2,5,8,12,16,20].map(level => <option key={level} value={level}>Level {level}</option>)}</select></div></div>
                     <div className="button-row"><button onClick={() => { local.undo(color); setReviewPly(null); setSelected(null); setPromotion(null) }} disabled={!history.length}>Undo</button><button className="primary" onClick={startLocal}>New game</button></div></>}
-                    {mode === 'multiplayer' && <><button onClick={share}>{copied ? 'Invitation copied' : 'Copy invitation'}</button><button onClick={startLocal}>Play the computer</button></>}
+                    {mode === 'multiplayer' && <><button onClick={share}>{copied ? 'Invitation copied' : 'Copy invitation'}</button><button onClick={resumeLocal}>Play the computer</button></>}
                 </section>
                 {(error || auth.error || online.error || engine.error) && <p role="alert" className="error">{error || auth.error || online.error || engine.error}</p>}
                 <section className="card moves-card"><h2>Moves</h2><form onSubmit={e => {
@@ -147,7 +149,7 @@ export default function App() {
                 <section className="card online-card" aria-label="Online play"><h2>Play a friend</h2>
                     {!supabase ? <p>Online play is unavailable.</p> : !auth.ready ? <p>Checking sign-in…</p> : auth.user ? <><p>Signed in as {auth.user.user_metadata.full_name || auth.user.email}</p>
                     {invite && <button disabled={busy} onClick={() => void openGame('join')}>Join / resume invited game</button>}
-                    <button className="primary" disabled={busy} onClick={() => void openGame('create')}>Invite a friend</button><button onClick={() => { void auth.signOut(); startLocal() }}>Sign out</button></> : <><p>Sign in to play online.</p><button className="social-button google-button" onClick={() => void auth.signIn('google')}><img src="/ui/google-g.png" width="20" height="20" alt="" />Continue with Google</button><button className="social-button" onClick={() => void auth.signIn('github')}><img src="/ui/github.svg" width="20" height="20" alt="" />Continue with GitHub</button></>}
+                    <button className="primary" disabled={busy} onClick={() => void openGame('create')}>Invite a friend</button><button onClick={() => { void auth.signOut(); resumeLocal() }}>Sign out</button></> : <><p>Sign in to play online.</p><button className="social-button google-button" onClick={() => void auth.signIn('google')}><img src="/ui/google-g.png" width="20" height="20" alt="" />Continue with Google</button><button className="social-button" onClick={() => void auth.signIn('github')}><img src="/ui/github.svg" width="20" height="20" alt="" />Continue with GitHub</button></>}
                 </section>
             </aside>
         </section>

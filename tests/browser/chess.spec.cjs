@@ -347,3 +347,59 @@ test('promotion traps focus, Escape leaves the move unplayed, and keyboard retry
  await page.keyboard.press('Enter')
  await expect(page.locator('.move-list')).toContainText('a8=N')
 })
+
+test('returning from a friend game and signing out preserve the saved computer game',async({browser})=>{
+ const {Chess}=require('chess.js');const game=new Chess()
+ ;['e4','e5','Nf3','Nc6'].forEach(move=>game.move(move))
+ const roomId='11111111-1111-4111-8111-111111111111'
+ let onlineGame={id:roomId,white_id:'tester',black_id:null,moves:[],fen:'',version:0,status:'waiting',result:null,expires_at:'2099-01-01T00:00:00Z'}
+ const user={id:'tester',aud:'authenticated',email:'test@example.invalid',app_metadata:{provider:'github'},user_metadata:{full_name:'Test Player'},created_at:'2026-01-01T00:00:00Z'}
+ const token=btoa(JSON.stringify({alg:'HS256',typ:'JWT'}))+'.'+btoa(JSON.stringify({sub:user.id,exp:4070908800}))+'.test'
+ const session=JSON.stringify({access_token:token,refresh_token:'test-only',expires_at:4070908800,expires_in:3600,token_type:'bearer',user})
+ const context=await browser.newContext({viewport:{width:382,height:580}})
+ await context.route('https://*.supabase.co/**',async route=>{
+  const url=route.request().url()
+  if(url.includes('/auth/v1/logout')) return route.fulfill({status:204})
+  return route.fulfill({json:url.includes('/functions/')?{game:onlineGame}:url.includes('/rest/')?onlineGame:{user}})
+ })
+ await context.routeWebSocket('wss://*.supabase.co/**',s=>s.close())
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await page.goto('/')
+ await page.evaluate(({pgn,session})=>{
+  sessionStorage.setItem('gnap-chess-local-v1',pgn)
+  localStorage.setItem('sb-test-project-auth-token',session)
+ },{pgn:game.pgn(),session})
+ await page.reload()
+ const history='1. e4 e5 2. Nf3 Nc6'
+ await expect(page.locator('.move-list')).toHaveText(history)
+ await page.getByRole('button',{name:'Invite a friend'}).click()
+ await expect(page.getByRole('status')).toHaveText('Waiting for your friend')
+ await page.getByRole('button',{name:'Play the computer',exact:true}).click()
+ await expect(page.locator('.move-list')).toHaveText(history)
+ expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
+ // The result dialog is another route back to the independent computer game.
+ onlineGame={...onlineGame,black_id:'friend',moves:['f2f3','e7e5','g2g4','d8h4'],version:4,status:'finished',result:'0-1'}
+ await page.getByRole('button',{name:'Invite a friend'}).click()
+ const result=page.getByRole('dialog',{name:'Checkmate'})
+ await expect(result).toBeVisible()
+ await result.getByRole('button',{name:'Play the computer'}).click()
+ await expect(page.locator('.move-list')).toHaveText(history)
+ onlineGame={...onlineGame,black_id:null,moves:[],version:0,status:'waiting',result:null}
+ await page.getByRole('button',{name:'Invite a friend'}).click()
+ await expect(page.getByRole('status')).toHaveText('Waiting for your friend')
+ await page.getByRole('button',{name:'Sign out',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Continue with GitHub'})).toBeVisible()
+ await expect(page.locator('.move-list')).toHaveText(history)
+ await page.reload()
+ await expect(page.locator('.move-list')).toHaveText(history)
+ await page.getByLabel('Enter a move').fill('Bb5')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ await expect(page.locator('.move-list')).toContainText(/^1\. e4 e5 2\. Nf3 Nc6 3\. Bb5 \S+/,{timeout:30000})
+ // An explicit fresh game must still clear the session.
+ await page.getByRole('button',{name:'New game',exact:true}).click()
+ await expect(page.locator('.move-list')).toHaveText('No moves yet.')
+ await page.reload()
+ await expect(page.locator('.move-list')).toHaveText('No moves yet.')
+ expect(errors).toEqual([])
+ await context.close()
+})
