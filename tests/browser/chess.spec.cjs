@@ -403,3 +403,41 @@ test('returning from a friend game and signing out preserve the saved computer g
  expect(errors).toEqual([])
  await context.close()
 })
+
+test('saved terminal games stay terminal even when it is Stockfish’s turn',async({page})=>{
+ const {Chess}=require('chess.js');const repetition=new Chess(),mate=new Chess()
+ // White causes the third occurrence. A FEN alone cannot detect repetition.
+ ;['e4','e5','Nf3','Nc6','Bb5','Nb8','Bf1','Nc6','Bb5','Nb8','Bf1'].forEach(move=>repetition.move(move))
+ ;['e4','e5','Bc4','Nc6','Qh5','Nf6','Qxf7#'].forEach(move=>mate.move(move))
+ const stalemate=new Chess('7k/5K2/6Q1/8/8/8/8/8 b - - 0 1')
+ expect(repetition.isThreefoldRepetition()).toBe(true)
+ expect(new Chess(repetition.fen()).isGameOver()).toBe(false)
+ await page.goto('/')
+ const engineRequests=[];const errors=[]
+ page.on('request',request=>{if(request.url().includes('/stockfish/'))engineRequests.push(request.url())})
+ page.on('pageerror',e=>errors.push(e.message))
+ for (const [game,title,reason,status,viewport] of [
+  [repetition,'Draw','The same position occurred three times.','Draw',{width:669,height:867}],
+  [mate,'Checkmate','White wins by checkmate.','Checkmate · You won',{width:382,height:580}],
+  [stalemate,'Draw','Stalemate. No legal moves remain.','Draw',{width:669,height:867}]
+ ]) {
+  expect(game.turn()).toBe('b');expect(game.isGameOver()).toBe(true)
+  await page.setViewportSize(viewport)
+  await page.evaluate(pgn=>{sessionStorage.setItem('gnap-chess-local-v1',pgn);sessionStorage.setItem('gnap-color','w')},game.pgn())
+  await page.reload()
+  await expect(page.getByRole('dialog',{name:title})).toBeVisible()
+  await expect(page.getByRole('dialog',{name:title})).toContainText(reason)
+  // Allow the time in which the real engine previously replied.
+  await page.getByRole('button',{name:'Review board'}).click()
+  await page.waitForTimeout(1000)
+  await expect(page.getByRole('status')).toHaveText(status)
+  expect(engineRequests).toEqual([])
+  expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
+ }
+ await page.getByRole('button',{name:'New game',exact:true}).click()
+ await page.getByLabel('Enter a move').fill('e4')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ await expect(page.locator('.move-list')).toContainText(/^1\. e4 \S+/,{timeout:30000})
+ expect(engineRequests.some(url=>url.endsWith('/stockfish.js'))).toBe(true)
+ expect(errors).toEqual([])
+})

@@ -35,7 +35,8 @@ export default function App() {
     const boardRef = useRef<HTMLDivElement>(null)
     const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
     const online = useOnlineGame(mode === 'multiplayer' ? gameId : null, auth.user?.id)
-    const engine = useStockfishWorker(local.fen, difficulty, color, mode === 'ai', local.makeMove)
+    // FEN does not encode repetition history; only the full local game can decide whether play has ended.
+    const engine = useStockfishWorker(local.fen, difficulty, color, mode === 'ai' && !local.game.isGameOver(), local.makeMove)
     const game = useMemo(() => {
         if (mode === 'ai') return local.game
         const chess = new Chess()

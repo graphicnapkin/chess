@@ -13,7 +13,7 @@ export function useChessGame() {
         try { sessionStorage.setItem(savedGameKey,game.pgn()) } catch { /* Play still works without storage. */ }
     }, [game])
     const makeMove = useCallback((move: { from: string; to: string; promotion?: string }) => {
-        try { game.move(move); refresh() } catch { /* Illegal drops leave the position unchanged. */ }
+        try { if (game.isGameOver()) return; game.move(move); refresh() } catch { /* Illegal drops leave the position unchanged. */ }
     }, [game, refresh])
     const reset = () => { game.reset(); refresh() }
     const undo = (playerColor: string) => {
