@@ -3,9 +3,11 @@ import { gameAction, OnlineGame, supabase } from '../services/supabase'
 export function useOnlineGame(id: string | null, userId: string | undefined) {
     const [game, setGame] = useState<OnlineGame | null>(null)
     const [connection, setConnection] = useState('Connecting…')
-    const [error, setError] = useState('')
+    const [snapshotError, setSnapshotError] = useState('')
+    const [moveError, setMoveError] = useState('')
     const [pending, setPending] = useState(false)
     const busy = useRef(false)
+    const refreshCurrent = useRef<(() => Promise<void>) | null>(null)
     const activeId = useRef(id)
     activeId.current = userId ? id : null
     const accept = useCallback((next: OnlineGame) => {
@@ -13,15 +15,23 @@ export function useOnlineGame(id: string | null, userId: string | undefined) {
         setGame(current => current?.id === next.id && current.version > next.version ? current : next)
     }, [])
     useEffect(() => {
-        setGame(null); setError('')
+        setGame(null); setSnapshotError(''); setMoveError('')
         if (!id || !userId || !supabase) return
         let active = true
+        let issued = 0, settled = 0
         const refresh = async () => {
+            const sequence = ++issued
             const { data, error } = await supabase!.from('games').select('*').eq('id', id).single()
             if (!active) return
-            if (error) { setError('This game is unavailable or you have not joined it.'); return }
-            accept(data as OnlineGame)
+            // A delayed response must not replace the availability status established by a newer read.
+            if (sequence >= settled) {
+                settled = sequence
+                setSnapshotError(error ? 'This game is unavailable or you have not joined it.' : '')
+            }
+            // The existing version guard still handles snapshots arriving out of order.
+            if (!error) accept(data as OnlineGame)
         }
+        refreshCurrent.current = refresh
         const channel = supabase.channel(`game:${id}`).on('postgres_changes', {
             event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${id}`,
         }, payload => { if (active) accept(payload.new as OnlineGame) }).on('system', {}, payload => {
@@ -37,20 +47,21 @@ export function useOnlineGame(id: string | null, userId: string | undefined) {
         window.addEventListener('online', refresh)
         document.addEventListener('visibilitychange', onVisible)
         return () => {
-            active = false; void supabase!.removeChannel(channel)
+            active = false; refreshCurrent.current = null; void supabase!.removeChannel(channel)
             window.removeEventListener('online', refresh)
             document.removeEventListener('visibilitychange', onVisible)
         }
     }, [id, userId, accept])
     const move = async (from: string, to: string, promotion = 'q') => {
         if (!game || busy.current) return
-        busy.current = true; setPending(true); setError('')
+        busy.current = true; setPending(true); setMoveError('')
         try { accept(await gameAction('move', { id: game.id, version: game.version, from, to, promotion })) }
         catch (e) {
-            setError(e instanceof Error ? e.message : 'Move could not be saved.')
-            const { data } = await supabase!.from('games').select('*').eq('id', game.id).single()
-            if (data) accept(data as OnlineGame)
+            if (activeId.current === game.id) {
+                setMoveError(e instanceof Error ? e.message : 'Move could not be saved.')
+                await refreshCurrent.current?.()
+            }
         } finally { busy.current = false; setPending(false) }
     }
-    return { game, connection, error, pending, move }
+    return { game, connection, error: moveError || snapshotError, pending, move }
 }

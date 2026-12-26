@@ -441,3 +441,72 @@ test('saved terminal games stay terminal even when it is Stockfish’s turn',asy
  expect(engineRequests.some(url=>url.endsWith('/stockfish.js'))).toBe(true)
  expect(errors).toEqual([])
 })
+
+test('online snapshot recovery clears only the current connection error',async({browser})=>{
+ const {Chess}=require('chess.js');const localGame=new Chess()
+ ;['e4','e5','Nf3','Nc6'].forEach(move=>localGame.move(move))
+ const roomId='11111111-1111-4111-8111-111111111111'
+ let snapshot={id:roomId,white_id:'tester',black_id:'friend',moves:[],fen:'',version:0,status:'active',result:null,expires_at:'2099-01-01T00:00:00Z'}
+ const user={id:'tester',aud:'authenticated',email:'test@example.invalid',app_metadata:{provider:'github'},user_metadata:{full_name:'Test Player'},created_at:'2026-01-01T00:00:00Z'}
+ const token=btoa(JSON.stringify({alg:'HS256',typ:'JWT'}))+'.'+btoa(JSON.stringify({sub:user.id,exp:4070908800}))+'.test'
+ const session=JSON.stringify({access_token:token,refresh_token:'test-only',expires_at:4070908800,expires_in:3600,token_type:'bearer',user})
+ const context=await browser.newContext({viewport:{width:382,height:580}})
+ let requestCount=0;let completed=0;const plans=[]
+ await context.route('https://*.supabase.co/**',async route=>{
+  const url=route.request().url()
+  if(url.includes('/functions/')) {
+   if(route.request().postDataJSON().action==='move') return route.fulfill({status:409,json:{error:'Move rejected; retry.'}})
+   return route.fulfill({json:{game:snapshot}})
+  }
+  if(url.includes('/rest/')) {
+   requestCount++
+   const plan=plans.shift() || (()=>({json:snapshot}))
+   const response=await plan();await route.fulfill(response);completed++;return
+  }
+  return route.fulfill({json:{user}})
+ })
+ await context.routeWebSocket('wss://*.supabase.co/**',s=>s.close())
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await page.goto('/')
+ await page.evaluate(({pgn,session})=>{sessionStorage.setItem('gnap-chess-local-v1',pgn);localStorage.setItem('sb-test-project-auth-token',session)},{pgn:localGame.pgn(),session})
+ await page.reload()
+ const unavailable='This game is unavailable or you have not joined it.'
+ const fail=()=>({status:500,json:{message:'synthetic snapshot error'}})
+ const refresh=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ const alert=page.getByRole('alert')
+ plans.push(fail)
+ await page.getByRole('button',{name:'Invite a friend'}).click()
+ await expect(alert).toHaveText(unavailable)
+ snapshot={...snapshot,moves:['e2e4','e7e5'],version:2}
+ await refresh()
+ await expect(page.locator('.move-list')).toHaveText('1. e4 e5')
+ await expect(alert).toHaveCount(0)
+ // Hold the old failure while a new, successful read updates the board.
+ let releaseOld;const old=new Promise(resolve=>{releaseOld=resolve})
+ const before=requestCount
+ plans.push(()=>old,()=>({json:snapshot}))
+ await refresh();await expect.poll(()=>requestCount).toBe(before+1)
+ snapshot={...snapshot,moves:['e2e4','e7e5','g1f3','b8c6'],version:4}
+ await refresh();await expect(page.locator('.move-list')).toHaveText('1. e4 e5 2. Nf3 Nc6')
+ releaseOld(fail());await expect.poll(()=>completed).toBe(before+2)
+ await page.waitForTimeout(100)
+ await expect(alert).toHaveCount(0)
+ // A genuine latest failure is still visible and preserves the last confirmed board.
+ plans.push(fail);await refresh();await expect(alert).toHaveText(unavailable)
+ await expect(page.locator('.move-list')).toHaveText('1. e4 e5 2. Nf3 Nc6')
+ await refresh();await expect(alert).toHaveCount(0)
+ // A rejected move is not a snapshot error and must survive a successful refresh.
+ await page.getByLabel('Enter a move').fill('Bb5')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ await expect(alert).toHaveText('Move rejected; retry.')
+ const movesRequestCount=requestCount
+ await refresh();await expect.poll(()=>completed).toBeGreaterThan(movesRequestCount)
+ await expect(alert).toHaveText('Move rejected; retry.')
+ await page.setViewportSize({width:669,height:867})
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await page.getByRole('button',{name:'Play the computer',exact:true}).click()
+ await expect(page.locator('.move-list')).toHaveText('1. e4 e5 2. Nf3 Nc6')
+ expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(localGame.pgn())
+ expect(errors).toEqual([])
+ await context.close()
+})
