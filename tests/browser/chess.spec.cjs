@@ -510,3 +510,63 @@ test('online snapshot recovery clears only the current connection error',async({
  expect(errors).toEqual([])
  await context.close()
 })
+
+test('failed engine load can retry the same saved position without losing moves',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let fail=true, requests=0
+ await page.route('**/stockfish/stockfish.js',async route=>{
+  requests++
+  if(fail) {fail=false;return route.abort()}
+  return route.continue()
+ })
+ await page.setViewportSize({width:382,height:580})
+ await page.goto('/')
+ await page.getByLabel('Enter a move').fill('e4')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ await expect(page.getByRole('alert')).toContainText('The chess engine failed to load')
+ await expect(page.locator('.move-list')).toHaveText('1. e4')
+ const saved=await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))
+ expect(saved).toContain('e4')
+ await expect(page.getByRole('button',{name:'Retry engine'})).toBeVisible()
+ await page.setViewportSize({width:669,height:867})
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await page.getByRole('button',{name:'Retry engine'}).click()
+ await expect(page.locator('.move-list')).toContainText(/^1\. e4 \S+/,{timeout:30000})
+ await expect(page.getByRole('alert')).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Retry engine'})).toHaveCount(0)
+ // WebKit can request the same worker script again for its WASM threads.
+ expect(requests).toBeGreaterThanOrEqual(2)
+ const current=await page.locator('.move-list').textContent()
+ await page.reload()
+ await expect(page.locator('.move-list')).toHaveText(current)
+ expect(errors).toEqual([])
+})
+
+test('engine timeout permits retry without allowing the obsolete worker to move',async({page})=>{
+ // Shorten only the app's 30s watchdog, leave other timers unchanged.
+ await page.addInitScript(()=>{
+  const original=window.setTimeout
+  window.setTimeout=function(fn,delay,...args){return original.call(this,fn,delay===30000&&!window.__retryEngineTimeout?250:delay,...args)}
+ })
+ let requests=0
+ await page.route('**/stockfish/stockfish.js',async route=>{
+  requests++
+  if(requests===1) return route.fulfill({contentType:'text/javascript',body:`self.onmessage=()=>setTimeout(()=>self.postMessage('bestmove d7d5'),1000)`,headers:{'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Opener-Policy':'same-origin'}})
+  return route.continue()
+ })
+ await page.setViewportSize({width:382,height:580})
+ await page.goto('/')
+ await page.getByLabel('Enter a move').fill('e4')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ await expect(page.getByRole('alert')).toContainText('The engine took too long')
+ await page.evaluate(()=>window.__retryEngineTimeout=true)
+ await expect(page.locator('.move-list')).toHaveText('1. e4')
+ await page.getByRole('button',{name:'Retry engine'}).click()
+ await expect(page.locator('.move-list')).toContainText(/^1\. e4 \S+/,{timeout:30000})
+ const history=await page.locator('.move-list').textContent()
+ await page.waitForTimeout(1100)
+ await expect(page.locator('.move-list')).toHaveText(history)
+ await expect(page.getByRole('alert')).toHaveCount(0)
+ // WebKit can request the same worker script again for its WASM threads.
+ expect(requests).toBeGreaterThanOrEqual(2)
+})

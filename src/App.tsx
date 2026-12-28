@@ -136,6 +136,7 @@ export default function App() {
                     {mode === 'ai' && <><div className="settings-grid"><div><label htmlFor="color">Your pieces</label><select id="color" value={color} onChange={e => { setColor(e.target.value as 'w' | 'b'); try { sessionStorage.setItem('gnap-color',e.target.value) } catch {} local.reset(); setReviewPly(null); setSelected(null); setPromotion(null) }}><option value="w">White</option><option value="b">Black</option></select></div>
                     <div><label htmlFor="difficulty">Difficulty</label><select id="difficulty" value={difficulty} onChange={e => setDifficulty(Number(e.target.value))}>{[0,2,5,8,12,16,20].map(level => <option key={level} value={level}>Level {level}</option>)}</select></div></div>
                     <div className="button-row"><button onClick={() => { local.undo(color); setReviewPly(null); setSelected(null); setPromotion(null) }} disabled={!history.length}>Undo</button><button className="primary" onClick={startLocal}>New game</button></div></>}
+                    {mode === 'ai' && engine.error && engine.retry && <button onClick={engine.retry}>Retry engine</button>}
                     {mode === 'multiplayer' && <><button onClick={share}>{copied ? 'Invitation copied' : 'Copy invitation'}</button><button onClick={resumeLocal}>Play the computer</button></>}
                 </section>
                 {(error || auth.error || online.error || engine.error) && <p role="alert" className="error">{error || auth.error || online.error || engine.error}</p>}

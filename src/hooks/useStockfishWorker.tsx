@@ -5,6 +5,8 @@ export function useStockfishWorker(fen: string, difficulty: number, playerColor:
     callback.current = onMove
     const [error, setError] = useState('')
     const [thinking, setThinking] = useState(false)
+    const [attempt, setAttempt] = useState(0)
+    const retry = () => { setError(''); setAttempt(value => value + 1) }
     useEffect(() => {
         setError(''); setThinking(false)
         const position = new Chess(fen)
@@ -14,14 +16,17 @@ export function useStockfishWorker(fen: string, difficulty: number, playerColor:
             return
         }
         // Each worker belongs to one position; reset/undo invalidate all its replies.
-        const worker = new Worker('/stockfish/stockfish.js')
+        let worker: Worker
+        try { worker = new Worker('/stockfish/stockfish.js') }
+        catch { setError('The chess engine failed to load. Retry to keep playing.'); return }
         let active = true
         setThinking(true)
-        const timeout = window.setTimeout(() => {
-            active = false; worker.terminate(); setThinking(false)
-            setError('The engine took too long. Start a new game to try again.')
-        }, 30000)
-        worker.onerror = () => { if (active) { setError('The chess engine failed to load. Please reload.'); setThinking(false) } }
+        const fail = (message: string) => {
+            if (!active) return
+            active = false; window.clearTimeout(timeout); worker.terminate(); setThinking(false); setError(message)
+        }
+        const timeout = window.setTimeout(() => fail('The engine took too long. Retry to keep playing.'), 30000)
+        worker.onerror = () => fail('The chess engine failed to load. Retry to keep playing.')
         worker.onmessage = ({ data }) => {
             if (!active || typeof data !== 'string') return
             if (data.trim() === 'uciok') {
@@ -41,6 +46,6 @@ export function useStockfishWorker(fen: string, difficulty: number, playerColor:
         }
         worker.postMessage('uci')
         return () => { active = false; window.clearTimeout(timeout); worker.terminate() }
-    }, [fen, difficulty, playerColor, enabled])
-    return { error, thinking }
+    }, [fen, difficulty, playerColor, enabled, attempt])
+    return { error, thinking, retry: window.Worker && window.crossOriginIsolated ? retry : undefined }
 }
