@@ -25,7 +25,7 @@
 - No ratings, matchmaking, spectators or paid services in the first release.
 
 ## GitHub Actions activation
-The current GitHub authorization lacks workflow scope. The reviewed workflow is saved as docs/checks.workflow.yml. An account with workflow permission can move it to .github/workflows/checks.yml to enable CI. Local tests have been run successfully.
+The release candidate includes `.github/workflows/checks.yml` with pinned actions and synthetic Supabase configuration, running both Chromium and WebKit. It requires no secrets or hosted game mutations. GitHub execution is verified only once the release branch is pushed; local results are recorded below. The historical template `docs/checks.workflow.yml` predates the active candidate.
 
 ## Production release evidence — 2026-09-13 (America/New_York)
 
@@ -44,3 +44,9 @@ Modernized the portfolio-aligned interface and provider buttons, removed promoti
 Game-over dialogs use chess.js history and the player's assigned color to distinguish wins, losses, and draw reasons. Native modal behavior, explicit keyboard focus, board review, result reopening, and local restart are supported. Online games offer board review or a computer game; no online rematch protocol was added.
 
 Verification: production build, seven rule/database/result tests, and eight browser tests passed locally. Browser coverage includes real Stockfish, mobile layouts, preferences, captured artwork, modal keyboard behavior, and simulated signed-in winner/loser seat handling. The simulated online result test intercepts backend requests; it does not claim fresh live multiplayer or social-login verification.
+
+## December 2026 release candidate
+
+The accumulated frontend-only changes include move review, dependency reduction (unused React Router removed), cancellable keyboard-accessible promotion, preservation of computer games on leaving online play, history-aware terminal draw handling, ordered snapshot recovery, engine retry, full validated UCI history replay, and persisted supported difficulty. No backend migration, Auth adapter, isolation-header, worker binary, domain, or environment configuration changes are included.
+
+Release acceptance runs with a synthetic backend and real local Stockfish. A full cross-browser gate found WebKit modal Tab traversal issues and a test harness limitation on mocked HTTP 302. Explicit modal button traversal now preserves keyboard focus; the OAuth fixture navigates through a synthetic HTML redirect instead of a mocked transport redirect. Actual OAuth providers, real hosted multiplayer, and physical Duo remain unverified. Do not use live user data for acceptance.

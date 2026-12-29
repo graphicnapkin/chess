@@ -268,7 +268,8 @@ test('OAuth callback returns to a root invitation and preserves it on reload',as
   const url=new URL(route.request().url())
   if(url.pathname==='/auth/v1/authorize') {
    redirectTarget=url.searchParams.get('redirect_to')
-   await route.fulfill({status:302,headers:{location:redirectTarget+'&code=mock-code','cross-origin-resource-policy':'cross-origin'}})
+   const callback=redirectTarget+'&code=mock-code'
+   await route.fulfill({contentType:'text/html',headers:{'cross-origin-resource-policy':'cross-origin'},body:'<!doctype html><script>location.replace('+JSON.stringify(callback)+')</script>'})
   } else if(url.pathname==='/auth/v1/token') {
    callbackBody=route.request().postDataJSON()
    await route.fulfill({json:{access_token:token,refresh_token:'test-only',expires_at:4070908800,expires_in:3600,token_type:'bearer',user}})
