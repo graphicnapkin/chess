@@ -570,3 +570,70 @@ test('engine timeout permits retry without allowing the obsolete worker to move'
  // WebKit can request the same worker script again for its WASM threads.
  expect(requests).toBeGreaterThanOrEqual(2)
 })
+
+test('engine retry and reload retain distinct validated histories even when final FEN is identical',async({page})=>{
+ const {Chess}=require('chess.js')
+ const histories=[
+  ['g1f3','g8f6','f3g1','f6g8','g1f3','g8f6','f3g1'],
+  ['b1c3','b8c6','g1f3','c6b8','c3b1','g8f6','f3g1'],
+ ]
+ const games=histories.map(moves=>{const game=new Chess();moves.forEach(move=>game.move(move));return game})
+ expect(games[0].fen()).toBe(games[1].fen())
+ await page.addInitScript(()=>{
+  const Native=Worker;window.uci=[]
+  window.Worker=class extends Native {
+   constructor(...args){super(...args);this.commands=[];window.uci.push(this.commands)}
+   postMessage(message,...args){this.commands.push(message);super.postMessage(message,...args)}
+  }
+ })
+ let allowReply=false, failLoad=false
+ await page.route('**/stockfish/stockfish.js',async route=>{
+  if(failLoad){failLoad=false;return route.abort()}
+  const reply=allowReply?"else if(data.startsWith('go '))self.postMessage('bestmove f6g8')":''
+  return route.fulfill({contentType:'text/javascript',headers:{'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Opener-Policy':'same-origin'},body:
+  `self.onmessage=({data})=>{if(data==='uci')self.postMessage('uciok');else if(data==='isready')self.postMessage('readyok');${reply}}`})
+ })
+ await page.goto('/')
+ await page.getByLabel('Difficulty').selectOption('0')
+ for(const [i,game] of games.entries()){
+  allowReply=false;failLoad=true
+  await page.evaluate(pgn=>sessionStorage.setItem('gnap-chess-local-v1',pgn),game.pgn())
+  await page.reload()
+  await expect(page.getByLabel('Difficulty')).toHaveValue('0')
+  await expect(page.getByRole('alert')).toContainText('The chess engine failed to load')
+  await page.getByRole('button',{name:'Retry engine'}).click()
+  const command='position startpos moves '+histories[i].join(' ')
+  await expect.poll(()=>page.evaluate(()=>window.uci.at(-1))).toEqual(['uci','setoption name Skill Level value 0','isready',command,'go depth 8'])
+  expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
+  allowReply=true
+  await page.reload()
+  await expect.poll(()=>page.evaluate(()=>window.uci.at(-1))).toEqual(['uci','setoption name Skill Level value 0','isready',command,'go depth 8'])
+  if(i===0){
+   await expect(page.getByRole('dialog',{name:'Draw'})).toContainText('The same position occurred three times.')
+   await page.getByRole('button',{name:'Review board'}).click()
+   await expect(page.getByRole('status')).toHaveText('Draw')
+  } else await expect(page.getByRole('status')).toHaveText('White to move')
+  const expected=new Chess();histories[i].forEach(m=>expected.move(m));expected.move('f6g8')
+  expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(expected.pgn())
+ }
+})
+
+test('engine receives custom setup and promotion suffix; invalid stored difficulty defaults safely',async({page})=>{
+ const {Chess}=require('chess.js')
+ const setup='7k/P7/8/8/8/8/8/7K w - - 0 23'
+ const game=new Chess(setup);game.move('a8=Q+')
+ await page.addInitScript(()=>{
+  const Native=Worker;window.uci=[]
+  window.Worker=class extends Native {
+   constructor(...args){super(...args);this.commands=[];window.uci.push(this.commands)}
+   postMessage(message,...args){this.commands.push(message);super.postMessage(message,...args)}
+  }
+ })
+ await page.route('**/stockfish/stockfish.js',route=>route.fulfill({contentType:'text/javascript',headers:{'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Opener-Policy':'same-origin'},body:`self.onmessage=({data})=>{if(data==='uci')self.postMessage('uciok');else if(data==='isready')self.postMessage('readyok')}`}))
+ await page.goto('/')
+ await page.evaluate(pgn=>{sessionStorage.setItem('gnap-chess-local-v1',pgn);sessionStorage.setItem('gnap-difficulty','invalid')},game.pgn())
+ await page.reload()
+ await expect(page.getByLabel('Difficulty')).toHaveValue('5')
+ await expect.poll(()=>page.evaluate(()=>window.uci.at(-1))).toEqual(['uci','setoption name Skill Level value 5','isready','position fen '+setup+' moves a7a8q','go depth 8'])
+ expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
+})

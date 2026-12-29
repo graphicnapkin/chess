@@ -6,6 +6,7 @@ import { useStockfishWorker } from './hooks/useStockfishWorker'
 import { useAuth } from './hooks/useAuth'
 import { useOnlineGame } from './hooks/useOnlineGame'
 import { getGameOutcome } from './gameOutcome'
+import { enginePosition } from './enginePosition'
 import PromotionDialog from './components/PromotionDialog'
 import MoveReview from './components/MoveReview'
 import GameResultDialog from './components/GameResultDialog'
@@ -14,6 +15,14 @@ import PieceStylePicker, { createBoardPieces, readPieceStyle } from './component
 import BoardThemePicker, { boardThemes, readBoardTheme } from './components/BoardThemePicker'
 import { gameAction, supabase } from './services/supabase'
 
+const difficultyLevels = [0, 2, 5, 8, 12, 16, 20]
+function readDifficulty() {
+    try {
+        const saved = sessionStorage.getItem('gnap-difficulty')
+        return difficultyLevels.find(level => String(level) === saved) ?? 5
+    } catch { return 5 }
+}
+
 export default function App() {
     const local = useChessGame()
     const auth = useAuth()
@@ -21,7 +30,7 @@ export default function App() {
     const [mode, setMode] = useState<'ai' | 'multiplayer'>('ai')
     const [gameId, setGameId] = useState<string | null>(null)
     const [color, setColor] = useState<'w' | 'b'>(() => { try { return sessionStorage.getItem('gnap-color') === 'b' ? 'b' : 'w' } catch { return 'w' } })
-    const [difficulty, setDifficulty] = useState(5)
+    const [difficulty, setDifficulty] = useState(readDifficulty)
     const [pieceStyle, setPieceStyle] = useState(readPieceStyle)
     const boardPieces = useMemo(() => createBoardPieces(pieceStyle), [pieceStyle])
     const [boardTheme, setBoardTheme] = useState(readBoardTheme)
@@ -36,7 +45,7 @@ export default function App() {
     const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
     const online = useOnlineGame(mode === 'multiplayer' ? gameId : null, auth.user?.id)
     // FEN does not encode repetition history; only the full local game can decide whether play has ended.
-    const engine = useStockfishWorker(local.fen, difficulty, color, mode === 'ai' && !local.game.isGameOver(), local.makeMove)
+    const engine = useStockfishWorker(local.fen, enginePosition(local.game), difficulty, color, mode === 'ai' && !local.game.isGameOver(), local.makeMove)
     const game = useMemo(() => {
         if (mode === 'ai') return local.game
         const chess = new Chess()
@@ -134,7 +143,7 @@ export default function App() {
                 <section className="card" aria-label="Game controls">
                     <h2>{mode === 'ai' ? 'Play the computer' : 'Play a friend'}</h2>
                     {mode === 'ai' && <><div className="settings-grid"><div><label htmlFor="color">Your pieces</label><select id="color" value={color} onChange={e => { setColor(e.target.value as 'w' | 'b'); try { sessionStorage.setItem('gnap-color',e.target.value) } catch {} local.reset(); setReviewPly(null); setSelected(null); setPromotion(null) }}><option value="w">White</option><option value="b">Black</option></select></div>
-                    <div><label htmlFor="difficulty">Difficulty</label><select id="difficulty" value={difficulty} onChange={e => setDifficulty(Number(e.target.value))}>{[0,2,5,8,12,16,20].map(level => <option key={level} value={level}>Level {level}</option>)}</select></div></div>
+                    <div><label htmlFor="difficulty">Difficulty</label><select id="difficulty" value={difficulty} onChange={e => { setDifficulty(Number(e.target.value)); try { sessionStorage.setItem('gnap-difficulty', e.target.value) } catch {} }}>{difficultyLevels.map(level => <option key={level} value={level}>Level {level}</option>)}</select></div></div>
                     <div className="button-row"><button onClick={() => { local.undo(color); setReviewPly(null); setSelected(null); setPromotion(null) }} disabled={!history.length}>Undo</button><button className="primary" onClick={startLocal}>New game</button></div></>}
                     {mode === 'ai' && engine.error && engine.retry && <button onClick={engine.retry}>Retry engine</button>}
                     {mode === 'multiplayer' && <><button onClick={share}>{copied ? 'Invitation copied' : 'Copy invitation'}</button><button onClick={resumeLocal}>Play the computer</button></>}

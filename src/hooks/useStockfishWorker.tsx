@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
-export function useStockfishWorker(fen: string, difficulty: number, playerColor: string, enabled: boolean, onMove: (move: { from: string; to: string; promotion?: string }) => void) {
+export function useStockfishWorker(fen: string, positionCommand: string, difficulty: number, playerColor: string, enabled: boolean, onMove: (move: { from: string; to: string; promotion?: string }) => void) {
     const callback = useRef(onMove)
     callback.current = onMove
     const [error, setError] = useState('')
@@ -33,7 +33,7 @@ export function useStockfishWorker(fen: string, difficulty: number, playerColor:
                 worker.postMessage(`setoption name Skill Level value ${difficulty}`)
                 worker.postMessage('isready')
             } else if (data.trim() === 'readyok') {
-                worker.postMessage(`position fen ${fen}`)
+                worker.postMessage(positionCommand)
                 worker.postMessage('go depth 8')
             } else {
                 const best = /^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?/.exec(data)
@@ -46,6 +46,6 @@ export function useStockfishWorker(fen: string, difficulty: number, playerColor:
         }
         worker.postMessage('uci')
         return () => { active = false; window.clearTimeout(timeout); worker.terminate() }
-    }, [fen, difficulty, playerColor, enabled, attempt])
+    }, [fen, positionCommand, difficulty, playerColor, enabled, attempt])
     return { error, thinking, retry: window.Worker && window.crossOriginIsolated ? retry : undefined }
 }
