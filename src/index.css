@@ -73,9 +73,6 @@ form { margin-bottom: 16px; }
 .theme-option input:checked ~ .theme-name { color: var(--ink); font-weight: 650; }
 .theme-option input:focus-visible + .theme-preview { outline: 3px solid var(--red); outline-offset: 3px; }
 .error { background: #fff0ed; padding: 14px; border: 1px solid #e8bcb1; border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; margin: 0; }
-.promotion { position: absolute; inset: 30% 6% auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; box-shadow: 0 8px 40px #24252930; z-index: 10; }
-.promotion p { margin: 0 0 12px; font-weight: 600; }
-.promotion button { margin: 4px; }
 footer { display: flex; justify-content: space-between; gap: 20px; margin-top: 16px; padding: 16px 0 28px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 footer a { padding: 8px 0; }
 @media(max-width: 980px) { .game-layout { grid-template-columns: 1fr; } .board-panel, .sidebar { max-width: 594px; margin: auto; width: 100%; } .app-shell { max-width: 642px; } }
@@ -112,3 +109,19 @@ footer a { padding: 8px 0; }
 .result-actions { display: flex; flex-direction: column; gap: 10px; }
 .result-actions button { min-height: 46px; }
 @media(max-width: 480px) { .game-result { padding: 26px 22px; } .game-result h2 { font-size: 32px; } }
+
+.move-review { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f7f7f5; }
+.review-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.review-top strong, .review-top span { display: block; }
+.review-top strong { font-size: 13px; }
+.review-top span { font: 12px/1.5 var(--mono); color: #63646b; }
+.review-top button { font-size: 12px; }
+.review-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.review-controls button { font-size: 20px; line-height: 1; padding: 8px; }
+.move-review:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+
+.promotion-dialog h2 { font-size: 28px; }
+.promotion-dialog p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.promotion-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.promotion-cancel { width: 100%; margin-top: 12px; }
+.board:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }

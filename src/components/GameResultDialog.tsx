@@ -32,12 +32,16 @@ export default function GameResultDialog({ result, playerColor, opponent, online
     return <>
         <button className="result-reopen" onClick={open}>View result</button>
         <dialog ref={dialog} className={`game-result result-${result.outcome}`} aria-labelledby="game-result-heading" aria-describedby="game-result-description" onClose={restoreScroll} onKeyDown={event => {
-                if (event.key !== 'Tab') return
-                const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
-                const first = buttons[0], last = buttons[buttons.length - 1]
-                if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-                else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-            }}>
+            if (event.key !== 'Tab') return
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+            if (!buttons.length) return
+            // Safari keyboard navigation may skip buttons; explicitly cycle the modal's controls.
+            const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+            const next = current < 0 ? (event.shiftKey ? buttons.length - 1 : 0)
+                : (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length
+            event.preventDefault()
+            buttons[next].focus()
+        }}>
             <div className="result-symbol" aria-hidden="true">{result.outcome === 'draw' ? '½' : '♚︎'}</div>
             <h2 id="game-result-heading">{result.heading}</h2>
             <p className="result-title">{title}</p>
