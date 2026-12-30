@@ -29,19 +29,26 @@ export function useStockfishWorker(fen: string, positionCommand: string, difficu
         worker.onerror = () => fail('The chess engine failed to load. Retry to keep playing.')
         worker.onmessage = ({ data }) => {
             if (!active || typeof data !== 'string') return
-            if (data.trim() === 'uciok') {
+            const response = data.trim()
+            if (response === 'uciok') {
                 worker.postMessage(`setoption name Skill Level value ${difficulty}`)
                 worker.postMessage('isready')
-            } else if (data.trim() === 'readyok') {
+            } else if (response === 'readyok') {
                 worker.postMessage(positionCommand)
                 worker.postMessage('go depth 8')
-            } else {
-                const best = /^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?/.exec(data)
-                if (best) {
-                    active = false; window.clearTimeout(timeout); setThinking(false)
-                    callback.current({ from: best[1], to: best[2], promotion: best[3] || 'q' })
-                    worker.terminate()
+            } else if (/^bestmove(?:\s|$)/.test(response)) {
+                // The engine may fail or return a reply for a different position. Do
+                // not leave the game waiting forever, or silently default a promotion.
+                const best = /^bestmove\s+([a-h][1-8])([a-h][1-8])([qrbn])?(?:\s+ponder\s+[a-h][1-8][a-h][1-8][qrbn]?)?$/.exec(response)
+                const legal = best && position.moves({ verbose: true }).find(move =>
+                    move.from === best[1] && move.to === best[2] && move.promotion === best[3])
+                if (!legal) {
+                    fail('The engine returned an invalid move. Retry to keep playing.')
+                    return
                 }
+                active = false; window.clearTimeout(timeout); setThinking(false)
+                worker.terminate()
+                callback.current({ from: legal.from, to: legal.to, promotion: legal.promotion })
             }
         }
         worker.postMessage('uci')

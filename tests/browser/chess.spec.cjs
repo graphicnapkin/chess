@@ -638,3 +638,60 @@ test('engine receives custom setup and promotion suffix; invalid stored difficul
  await expect.poll(()=>page.evaluate(()=>window.uci.at(-1))).toEqual(['uci','setoption name Skill Level value 5','isready','position fen '+setup+' moves a7a8q','go depth 8'])
  expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
 })
+
+test('invalid engine replies offer retry without changing the saved game', async ({page}) => {
+ const {Chess}=require('chess.js')
+ const expected=new Chess();expected.move('e4')
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const invalid=['bestmove e2e4','bestmove (none)','bestmove d7d5junk','bestmove d7d5q']
+ let attempt=0
+ await page.route('**/stockfish/stockfish.js',async route=>{
+  const reply=invalid[attempt++]
+  if(!reply)return route.continue()
+  return route.fulfill({contentType:'text/javascript',headers:{'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Opener-Policy':'same-origin'},body:
+   `self.onmessage=({data})=>{if(data==='uci')self.postMessage('uciok');else if(data==='isready')self.postMessage('readyok');else if(data.startsWith('go '))self.postMessage(${JSON.stringify(reply)})}`})
+ })
+ await page.setViewportSize({width:382,height:580})
+ await page.goto('/')
+ await page.getByLabel('Difficulty').selectOption('8')
+ await page.getByLabel('Enter a move').fill('e4')
+ await page.getByRole('button',{name:'Move',exact:true}).click()
+ for(let i=0;i<invalid.length;i++){
+  await expect(page.getByRole('alert')).toContainText('The engine returned an invalid move',{timeout:2000})
+  await expect(page.locator('.move-list')).toHaveText('1. e4')
+  expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(expected.pgn())
+  await expect(page.getByLabel('Difficulty')).toHaveValue('8')
+  if(i===0)await page.setViewportSize({width:669,height:867})
+  await page.getByRole('button',{name:'Retry engine'}).click()
+ }
+ await expect(page.locator('.move-list')).toContainText(/^1\. e4 \S+/,{timeout:30000})
+ await expect(page.getByRole('alert')).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Retry engine'})).toHaveCount(0)
+ const history=await page.locator('.move-list').textContent()
+ await page.reload()
+ await expect(page.locator('.move-list')).toHaveText(history)
+ expect(errors).toEqual([])
+})
+
+test('engine retry rejects a missing promotion and accepts a valid underpromotion with ponder',async({page})=>{
+ const {Chess}=require('chess.js')
+ const setup='7k/8/8/8/8/8/pR6/7K b - - 0 1'
+ const game=new Chess(setup), expected=new Chess(setup)
+ expected.move('a1=N')
+ let attempt=0
+ await page.route('**/stockfish/stockfish.js',route=>{
+  const reply=attempt++===0?'bestmove a2a1':'bestmove a2a1n ponder b2b3'
+  return route.fulfill({contentType:'text/javascript',headers:{'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Opener-Policy':'same-origin'},body:
+   `self.onmessage=({data})=>{if(data==='uci')self.postMessage('uciok');else if(data==='isready')self.postMessage('readyok');else if(data.startsWith('go '))self.postMessage(${JSON.stringify(reply)})}`})
+ })
+ await page.goto('/')
+ await page.evaluate(pgn=>sessionStorage.setItem('gnap-chess-local-v1',pgn),game.pgn())
+ await page.reload()
+ await expect(page.getByRole('alert')).toContainText('The engine returned an invalid move')
+ expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(game.pgn())
+ await page.getByRole('button',{name:'Retry engine'}).click()
+ await expect(page.getByRole('status')).toHaveText('White to move')
+ await expect(page.locator('.move-list')).toContainText('a1=N')
+ expect(await page.evaluate(()=>sessionStorage.getItem('gnap-chess-local-v1'))).toBe(expected.pgn())
+ await expect(page.getByRole('alert')).toHaveCount(0)
+})

@@ -35,7 +35,7 @@ See [Supabase and OAuth setup](docs/SETUP.md), [architecture diagram and compone
 
 ## Current features
 
-- Real Stockfish AI, color/difficulty selection, undo, reset, and session recovery.
+- Real Stockfish AI, color/difficulty selection, undo, reset, and session recovery; retry after engine load failures, timeouts, or invalid replies.
 - Drag, click, or keyboard move entry; selectable pawn promotion.
 - Saved board themes and Classic, Chessnut, and Spatial piece styles.
 - Captured pieces with scalable artwork, move history, and PGN download.
